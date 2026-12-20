@@ -25,6 +25,8 @@ server {
     root /srv/homecloud-updates;
     autoindex off;
     server_tokens off;
+    # Do not keep replaced channel files open or cache a missing release.
+    open_file_cache off;
     disable_symlinks on from=/srv/homecloud-updates;
     client_max_body_size 1k;
     etag on;

@@ -94,7 +94,9 @@ class NginxOriginTest(SignedOriginFixture, unittest.TestCase):
         temporary_paths = "".join(f"{name}_temp_path {self.root}/{name};\n"
                                   for name in ("client_body", "proxy", "fastcgi", "uwsgi", "scgi"))
         self.config.write_text(f"pid {self.root}/nginx.pid;\nerror_log stderr notice;\nevents {{}}\nhttp {{\n"
-                               f"access_log {self.root}/access.log;\n{temporary_paths}{rendered}\n}}\n")
+                               f"access_log {self.root}/access.log;\n{temporary_paths}"
+                               "open_file_cache max=32 inactive=60s;\nopen_file_cache_errors on;\n"
+                               f"{rendered}\n}}\n")
         command = ["nginx", "-e", "stderr", "-p", str(self.root) + "/", "-c", str(self.config)]
         subprocess.run(command + ["-t"], check=True, capture_output=True, timeout=10)
         self.output = (self.root / "process.log").open("wb")

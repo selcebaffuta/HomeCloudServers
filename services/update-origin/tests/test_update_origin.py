@@ -492,7 +492,14 @@ class UpdateOriginTest(SignedOriginFixture, unittest.TestCase):
         second = stage(self.release(sequence=43))
         command = ["promote", "--origin", ORIGIN, "--platform", "debian-13-arm64",
                    "--root", str(publication), "--public-key", str(self.public_key),
-                   "--key-directory", str(self.root / "absent-keyring"), "--expected-plan-sha256"]
+                   "--key-directory", str(self.root / "absent-keyring")]
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as errors:
+            with self.assertRaises(SystemExit) as missing_digest:
+                main(command)
+        self.assertEqual(missing_digest.exception.code, 2)
+        self.assertIn("--expected-plan-sha256", errors.getvalue())
+        self.assertEqual(stable.read_bytes(), before)
+        command.append("--expected-plan-sha256")
         with self.assertRaisesRegex(SystemExit, "piano approvato"):
             main([*command, first["plan_sha256"]])
         self.assertEqual(stable.read_bytes(), before)
@@ -595,6 +602,31 @@ class UpdateOriginTest(SignedOriginFixture, unittest.TestCase):
         self.assertEqual(
             endpoint.with_name(endpoint.name + ".sig").read_bytes(), old_signature,
         )
+
+    def test_storage_exhaustion_staging_the_signature_preserves_the_public_pair(self):
+        publication = self.root / "full-publication"
+        stable = self.release(sequence=50, payload=b"stable-on-full-disk")
+        candidate = self.release(sequence=51, payload=b"candidate-on-full-disk")
+        endpoint = publication / self.publish(stable, publication)["metadata_path"]
+        signature = endpoint.with_suffix(".json.sig")
+        mkstemp = tempfile.mkstemp
+
+        def fail_signature_stage(*, prefix, dir):
+            if dir == endpoint.parent and prefix == f".{signature.name}-":
+                raise OSError(errno.ENOSPC, "simulated full filesystem")
+            return mkstemp(prefix=prefix, dir=dir)
+
+        with mock.patch.object(tempfile, "mkstemp", side_effect=fail_signature_stage):
+            with self.assertRaises(OSError) as exhausted:
+                self.publish(candidate, publication)
+        self.assertEqual(exhausted.exception.errno, errno.ENOSPC)
+        self.assertEqual(endpoint.read_bytes(), stable[1].read_bytes())
+        self.assertEqual(signature.read_bytes(), stable[2].read_bytes())
+        self.assertEqual(set(endpoint.parent.iterdir()), {endpoint, signature})
+
+        self.publish(candidate, publication)
+        self.assertEqual(endpoint.read_bytes(), candidate[1].read_bytes())
+        self.assertEqual(signature.read_bytes(), candidate[2].read_bytes())
 
     def test_endpoint_symlink_and_unprotected_key_fail_closed(self):
         publication = self.root / "publication"

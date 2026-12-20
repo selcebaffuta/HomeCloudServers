@@ -50,6 +50,16 @@ try {
   await checkRoute("/products/pro", /HomeCloud Pro/);
   await checkRoute("/robots.txt", /Sitemap:/);
   await checkRoute("/sitemap.xml", /products\/pro/);
+  await checkRoute("/manifest.webmanifest", /HomeCloud/);
+
+  const image = await fetch(`${origin}/opengraph-image`);
+  assert.equal(image.status, 200);
+  assert.match(image.headers.get("content-type") ?? "", /^image\/png(?:;|$)/);
+  const png = Buffer.from(await image.arrayBuffer());
+  assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+
+  const missing = await fetch(`${origin}/products/does-not-exist`);
+  assert.equal(missing.status, 404);
 
   process.stdout.write("Production smoke test passed for public routes and navigation.\n");
 } finally {

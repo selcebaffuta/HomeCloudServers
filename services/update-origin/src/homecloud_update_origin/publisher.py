@@ -128,21 +128,36 @@ def _private_directory(path: Path) -> None:
     _fsync_directory(path.parent)
 
 
-def _atomic_bytes(path: Path, payload: bytes) -> None:
-    _public_directory(path.parent)
+@contextmanager
+def _staged_bytes(path: Path, payload: bytes):
     descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}-", dir=path.parent)
     temporary = Path(temporary_name)
     try:
-        os.fchmod(descriptor, 0o644)
         with os.fdopen(descriptor, "wb") as target:
             target.write(payload)
             target.flush()
+            os.fchmod(target.fileno(), 0o644)
             os.fsync(target.fileno())
+        yield temporary
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _atomic_bytes(path: Path, payload: bytes) -> None:
+    _public_directory(path.parent)
+    with _staged_bytes(path, payload) as temporary:
         os.replace(temporary, path)
         _fsync_directory(path.parent)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+
+
+def _replace_endpoint_pair(endpoint: Path, signature_path: Path, payload: bytes, signature: bytes) -> None:
+    # Allocate and sync both files before changing either public name. Two
+    # independent reads or an interruption between renames can still mix versions.
+    with _staged_bytes(endpoint, payload) as next_payload, _staged_bytes(signature_path, signature) as next_signature:
+        os.replace(next_payload, endpoint)
+        _fsync_directory(endpoint.parent)
+        os.replace(next_signature, signature_path)
+        _fsync_directory(endpoint.parent)
 
 
 def _install_content_addressed(source: Path, target: Path, digest: str, size: int) -> None:
@@ -360,8 +375,7 @@ class Publisher:
             # pair cannot be switched in one rename. Publish the verified plan
             # first and its signature second: readers fail closed on a transient
             # mismatch, and a retry can repair a crash after the first rename.
-            _atomic_bytes(endpoint, plan_bytes)
-            _atomic_bytes(endpoint_signature, signature_bytes)
+            _replace_endpoint_pair(endpoint, endpoint_signature, plan_bytes, signature_bytes)
             return {
                 "channel": channel,
                 "platform": key,
@@ -430,8 +444,7 @@ class Publisher:
                 "bundle_sha256": bundle_digest,
                 "result": "verified",
             })
-            _atomic_bytes(target, plan_bytes)
-            _atomic_bytes(target_signature, signature_bytes)
+            _replace_endpoint_pair(target, target_signature, plan_bytes, signature_bytes)
             return {
                 "source_channel": source_channel,
                 "target_channel": target_channel,
@@ -482,8 +495,7 @@ class Publisher:
             _install_immutable_pair(
                 immutable, immutable_signature, metadata_bytes, signature_bytes,
             )
-            _atomic_bytes(endpoint, metadata_bytes)
-            _atomic_bytes(endpoint_signature, signature_bytes)
+            _replace_endpoint_pair(endpoint, endpoint_signature, metadata_bytes, signature_bytes)
             return {
                 "channel": channel,
                 "sequence": metadata["sequence"],

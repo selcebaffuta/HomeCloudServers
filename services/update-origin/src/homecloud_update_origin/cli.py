@@ -220,7 +220,7 @@ def parser() -> argparse.ArgumentParser:
     promote.add_argument("--platform", choices=("debian-12-arm64", "debian-13-arm64"), required=True)
     promote.add_argument("--source-channel", default="staging")
     promote.add_argument("--target-channel", default="stable")
-    promote.add_argument("--expected-plan-sha256", help="SHA-256 del piano staging collaudato")
+    promote.add_argument("--expected-plan-sha256", required=True, help="SHA-256 del piano staging collaudato")
     promote.add_argument("--root", type=Path, default=Path("/srv/homecloud-updates"))
     promote.add_argument(
         "--public-key", type=Path,

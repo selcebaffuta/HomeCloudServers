@@ -16,13 +16,13 @@ The site uses no UI framework, remote font, animation library or client-side sta
 
 ## Requirements
 
-- Node.js 20.9 or newer
-- npm 9 or newer
+- Node.js 24 LTS as pinned in `.node-version`
+- npm bundled with the pinned Node.js release
 
 ## Development
 
 ```bash
-npm install
+npm ci --ignore-scripts --no-audit --no-fund
 cp .env.example .env.local
 npm run dev
 ```
@@ -44,6 +44,11 @@ Run the production build locally with:
 ```bash
 npm start
 ```
+
+CI builds and tests the website independently of the Python/Nginx origin. The
+website job publishes a Linux production SBOM and npm audit reports. See the
+[beta dependency inventory](docs/private-beta-dependencies.md) and the separate
+[update-origin runbook](services/update-origin/README.md).
 
 ## Environment variables
 

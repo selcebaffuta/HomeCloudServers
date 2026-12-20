@@ -41,7 +41,9 @@ firma interna del bundle e policy di compatibilità inclusa in HomeCloud.
 - Debian 12 o Debian 13;
 - Python 3.11 o successivo;
 - OpenSSL;
-- Nginx;
+- Nginx con correzione di `CVE-2026-141128` per l'esposizione beta HTTPS. Le
+  versioni Debian stock restano in matrice per la compatibilità. La CI verifica
+  anche i pacchetti stabili ufficiali Nginx 1.30.9 per entrambe le versioni Debian;
 - hostname DNS dedicato, per esempio `updates.example.com`;
 - certificato TLS pubblico valido per tale hostname;
 - copia della stessa chiave **pubblica** installata sulle appliance.
@@ -49,13 +51,21 @@ firma interna del bundle e policy di compatibilità inclusa in HomeCloud.
 Il server può essere x86-64: gli artifact distribuiti rimangono destinati alle
 appliance Debian ARM64.
 
+Il [contratto v1 verificato con HomeCloudSetup](docs/private-beta-setup-contract.md)
+descrive i target supportati, i contatori e i limiti di recupero.
+
 ## Installazione su Debian
 
-Installare prima le dipendenze e predisporre DNS e certificato TLS:
+Installare prima le dipendenze e predisporre DNS e certificato TLS. Se il
+pacchetto non include già `sites-enabled` (per esempio con un layout basato su
+`conf.d`), predisporre esplicitamente l'inclusione di
+`/etc/nginx/sites-enabled/*.conf` nel blocco `http` e le directory
+`sites-available` e `sites-enabled` prima di avviare l'installer. L'installer
+verifica la presenza effettiva del sito in `nginx -T` prima del reload.
 
 ```bash
 sudo apt-get update
-sudo apt-get install --yes nginx openssl python3
+sudo apt-get install --yes openssl python3
 ```
 
 Poi, dalla directory `services/update-origin`:
@@ -137,6 +147,10 @@ Trasferire sul server soltanto bundle, piano e firma detached.
 
 ## Pubblicazione
 
+Seguire il [runbook di release controllata](docs/controlled-release.md)
+per qualificare la piattaforma, verificare i file via HTTPS e vincolare
+la promozione al digest collaudato.
+
 Sul server Debian:
 
 ```bash
@@ -160,10 +174,10 @@ vengono verificati:
 - pacchetti univoci, ordinati e classificati `runtime` o `security`;
 - crescita strettamente monotona di `sequence`.
 
-Bundle e piani storici sono conservati con nomi content-addressed. Il puntatore
-del canale viene aggiornato con replace atomici; durante il brevissimo switch un
-client concorrente può al massimo osservare una firma non corrispondente e
-riprovare, mai accettare contenuto non firmato.
+Bundle e piani storici sono conservati con nomi content-addressed. La
+pubblicazione prepara e sincronizza entrambi i nuovi file prima di modificare
+il canale. I due replace sono atomici singolarmente. Un client concorrente può
+osservare una coppia incoerente e ritenta dopo il rifiuto della firma.
 
 ## Promozione staging → stable
 
@@ -180,8 +194,12 @@ sudo homecloud-update-origin publish \
 
 sudo homecloud-update-origin promote \
   --origin https://updates.example.com \
-  --platform debian-13-arm64
+  --platform debian-13-arm64 \
+  --expected-plan-sha256 "$expected_plan_sha256"
 ```
+
+Il CLI richiede `--expected-plan-sha256`. Usare il digest della ricevuta staging
+verificato durante il collaudo.
 
 La promozione riusa byte per byte piano e firma staging. Il canale non è parte
 del documento firmato: generare un nuovo JSON stable richiederebbe una seconda
@@ -316,7 +334,17 @@ python3 -m unittest discover -s services/update-origin/tests -v
 ```
 
 La CI installa inoltre Nginx e valida la configurazione renderizzata con un
-certificato effimero tramite `tests/check-nginx.sh`.
+certificato effimero tramite `tests/check-nginx.sh`, senza privilegi e con
+log/directory temporanee isolate. Prove HTTPS reali opt-in verificano endpoint,
+byte firmati, artifact/hash/size, errori, cache, metodi e verifica TLS; gli stessi
+controlli Nginx girano anche in container Debian12/13 disposable.
+
+Gli artifact completi e le relative rivalidazioni (200/304) sono immutable;
+richieste Range/precondizioni ed errori sono `no-store`, come health e metadata.
+I range restano supportati; non si conserva una risposta404/416 come artifact immutabile.
+Nessuna chiave privata reale, release installabile o servizio production è usato
+nei test. [Diagnosi CI, copertura e compatibilità client](docs/ci-and-client-compatibility.md)
+distinguono verifiche automatiche, revisione del contratto e gate appliance aperti.
 
 ## Operazioni e sviluppi futuri
 

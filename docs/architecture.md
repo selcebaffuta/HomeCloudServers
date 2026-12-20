@@ -2,7 +2,7 @@
 
 ## Stack
 
-The public site uses Next.js 16.3.3 with the App Router, React 19, strict TypeScript and npm. CSS Modules provide component-level styles; `src/styles/tokens.css` provides the shared semantic design tokens. The Node.js test runner executes TypeScript through `tsx`. Tailwind and component frameworks are intentionally absent to keep the runtime and authoring model small.
+The public site uses Next.js 16.5.3 with the App Router, React 19, strict TypeScript and npm. CSS Modules provide component-level styles; `src/styles/tokens.css` provides the shared semantic design tokens. The Node.js test runner executes TypeScript through `tsx`. Tailwind and component frameworks are intentionally absent to keep the runtime and authoring model small.
 
 Server Components are the default. A single small Client Component owns the mobile menu interaction so it can expose `aria-expanded`, close after navigation and handle Escape correctly. Motion remains CSS-only. This keeps the initial JavaScript budget close to the framework baseline.
 
@@ -38,7 +38,9 @@ The root layout sets a title template, description, Open Graph and Twitter defau
 
 ## Deployment
 
-The project builds as a standard Next.js Node server and can run anywhere supporting Node.js 20.9 or newer. No provider-specific deployment configuration is included. Production must set `NEXT_PUBLIC_SITE_URL` to the public HTTPS origin before build.
+The site builds and runs as a standard Next.js server using the Node.js version in `.node-version`. Production must set `NEXT_PUBLIC_SITE_URL` to the public HTTPS origin before build. The output and runtime dependencies belong to the site deployment.
+
+The update origin ships separately from `services/update-origin`. A Debian host runs the Python publisher on demand and serves its static output through read-only Nginx workers. The origin CI jobs use their own system dependencies and fixtures. The site and origin can be built, validated and released on independent schedules. Debian containers are test fixtures for the origin CI matrix.
 
 ## Commerce boundary
 

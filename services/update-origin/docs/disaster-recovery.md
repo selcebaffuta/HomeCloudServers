@@ -119,9 +119,10 @@ azzerare mai lo stato anti-replay dei client per far accettare un recupero.
 
 ## 9. Storage pieno durante publish/promotion
 
-- **Client:** stable precedente resta leggibile se l'errore avviene in staging;
-  durante lo switch a due file può comparire una firma non corrispondente e il
-  client ritenta senza applicare.
+- **Client:** stable precedente resta leggibile se l'errore avviene mentre si
+  preparano e sincronizzano i due nuovi file. Durante i rename o il sync della
+  directory può comunque comparire una coppia incoerente. Il client la rifiuta
+  e può riprovare al controllo successivo.
 - **Garanzie:** snapshot, `fsync`, file temporanei e rename evitano file accettati
   parzialmente.
 - **Non fare:** cancellare bundle referenziati o file `.publish.lock` durante un

@@ -179,6 +179,15 @@ if ! nginx -t; then
     echo "Configurazione Nginx non valida; ripristino quella precedente." >&2
     exit 1
 fi
+# Some packages default to conf.d only. Successful syntax validation alone
+# would then say nothing about the virtual host we just installed.
+if ! nginx -T 2>/dev/null | awk -v file="$nginx_enabled" '
+    $0 == "# configuration file " file ":" { included = 1 }
+    END { exit !included }
+'; then
+    echo "Nginx non include $nginx_enabled; verificare il layout di configurazione prima di riprovare." >&2
+    exit 1
+fi
 if ! systemctl enable --now nginx.service || ! systemctl reload nginx.service; then
     echo "Nginx non è stato avviato o ricaricato; ripristino la configurazione precedente." >&2
     exit 1

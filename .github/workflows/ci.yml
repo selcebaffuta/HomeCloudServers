@@ -74,6 +74,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends nginx
           dpkg-query -W nginx openssl python3
+          dpkg-query -W > "$RUNNER_TEMP/ubuntu-origin-packages.tsv"
+      - name: Retain the Ubuntu test package inventory
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: origin-ubuntu-packages
+          path: ${{ runner.temp }}/ubuntu-origin-packages.tsv
       - name: Validate update-origin Nginx configuration
         run: services/update-origin/tests/check-nginx.sh
       - name: Update-origin HTTPS transport regression tests (isolated loopback)
@@ -82,23 +88,66 @@ jobs:
         run: PYTHONPATH=services/update-origin/src python3 -m unittest discover -s services/update-origin/tests -p test_nginx_origin.py -v
 
   debian-origin:
-    name: Update origin / Debian ${{ matrix.debian }}
+    name: Update origin / ${{ matrix.label }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        debian: ["12", "13"]
+        include:
+          - debian: "12"
+            label: Debian 12
+          - debian: "13"
+            label: Debian 13
+          - debian: "12"
+            label: Debian 12 with Nginx stable
+            codename: bookworm
+            nginx-version: 1.30.9-1~bookworm
+          - debian: "13"
+            label: Debian 13 with Nginx stable
+            codename: trixie
+            nginx-version: 1.30.9-1~trixie
     container: debian:${{ matrix.debian }}-slim
     steps:
       - name: Install test dependencies in disposable container only
         run: |
           apt-get update
-          apt-get install --yes --no-install-recommends ca-certificates git nginx openssl python3 util-linux
+          apt-get install --yes --no-install-recommends ca-certificates git openssl python3 util-linux
+      - name: Install the Debian Nginx compatibility package
+        if: ${{ !matrix.nginx-version }}
+        run: apt-get install --yes --no-install-recommends nginx
+      - name: Install the pinned Nginx security release in the test container
+        if: ${{ matrix.nginx-version }}
+        env:
+          SUITE: ${{ matrix.codename }}
+          NGINX_VERSION: ${{ matrix.nginx-version }}
+        run: |
+          apt-get install --yes --no-install-recommends curl gnupg
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          curl --fail --silent --show-error --retry 3 https://nginx.org/keys/nginx_signing.key -o "$GNUPGHOME/nginx-signing.asc"
+          gpg --batch --import "$GNUPGHOME/nginx-signing.asc"
+          # Only export keys pinned from the official Nginx package documentation.
+          set -- 8540A6F18833A80E9C1653A42FD21310B49F6B46 573BFD6B3D8FBC641079A6ABABF5BD827BD9BF62 9E9BE90EACBCDE69FE9B204CBCDCD8A38D88A2B3
+          for fingerprint in "$@"; do gpg --batch --list-keys "$fingerprint" >/dev/null; done
+          gpg --batch --export "$@" > /usr/share/keyrings/homecloud-nginx-test.gpg
+          printf 'deb [signed-by=/usr/share/keyrings/homecloud-nginx-test.gpg] https://nginx.org/packages/debian %s nginx\n' "$SUITE" > /etc/apt/sources.list.d/homecloud-nginx-test.list
+          apt-get update
+          apt-get install --yes --no-install-recommends "nginx=$NGINX_VERSION"
+          test "$(dpkg-query -W -f='${Version}' nginx)" = "$NGINX_VERSION"
+      - name: Record Debian test packages
+        run: |
           dpkg-query -W ca-certificates nginx openssl python3
+          dpkg-query -W > "$RUNNER_TEMP/debian-origin-packages.tsv"
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Retain the Debian test package inventory
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: origin-debian-${{ matrix.debian }}-${{ matrix.nginx-version && 'nginx-stable' || 'distro' }}-packages
+          path: ${{ runner.temp }}/debian-origin-packages.tsv
       - name: Render and validate as unprivileged user
         run: runuser -u nobody -- services/update-origin/tests/check-nginx.sh
       - name: Publisher tests as unprivileged user

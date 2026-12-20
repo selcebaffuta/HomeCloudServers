@@ -13,8 +13,12 @@ import subprocess
 import tarfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from unittest import mock
 
 from test_update_origin import ORIGIN, ROOT, SignedOriginFixture
+from homecloud_update_origin import publisher as publisher_module
 from homecloud_update_origin.publisher import Publisher
 from homecloud_update_origin.model import validate_plan
 
@@ -245,6 +249,50 @@ class NginxOriginTest(SignedOriginFixture, unittest.TestCase):
         self.publish(self.release_data, self.publication)
         self.verify_signed_response(self.metadata_path, self.release_data[1],
                                     self.release_data[2], self.public_key)
+
+    def test_concurrent_reader_rejects_mixed_pair_during_promotion(self):
+        candidate = self.release(sequence=4, payload=b"next synthetic bundle")
+        publisher = Publisher(self.publication, self.public_key, ORIGIN)
+        staged = publisher.publish(channel="staging", plan_path=candidate[1],
+                                   signature_path=candidate[2], bundle_path=candidate[3])
+        endpoint = self.publication / self.metadata_path.lstrip("/")
+        signature = endpoint.with_suffix(".json.sig")
+        replace = publisher_module.os.replace
+        between_renames = Event()
+        continue_promotion = Event()
+
+        def pause_signature(source, target):
+            if target == signature:
+                between_renames.set()
+                if not continue_promotion.wait(timeout=10):
+                    raise TimeoutError("HTTPS reader did not complete")
+            return replace(source, target)
+
+        # Prime the paths before replacement to exercise Nginx file caching too.
+        self.verify_signed_response(self.metadata_path, self.release_data[1],
+                                    self.release_data[2], self.public_key)
+        with mock.patch.object(publisher_module.os, "replace", side_effect=pause_signature):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                promotion = pool.submit(publisher.promote, platform="debian-13-arm64",
+                                        expected_plan_sha256=staged["plan_sha256"])
+                try:
+                    self.assertTrue(between_renames.wait(timeout=10))
+                    status, headers, payload = self.request(self.metadata_path)
+                    self.assertEqual((status, payload), (200, candidate[1].read_bytes()))
+                    self.no_store(headers)
+                    status, headers, detached = self.request(self.metadata_path + ".sig")
+                    self.assertEqual((status, detached), (200, self.release_data[2].read_bytes()))
+                    self.no_store(headers)
+                    downloaded_payload = self.root / "mixed.json"
+                    downloaded_signature = self.root / "mixed.json.sig"
+                    downloaded_payload.write_bytes(payload)
+                    downloaded_signature.write_bytes(detached)
+                    with self.assertRaisesRegex(publisher_module.UpdateOriginError, "Firma"):
+                        publisher._verify_signature(downloaded_payload, downloaded_signature, self.public_key)
+                finally:
+                    continue_promotion.set()
+                promotion.result(timeout=10)
+        self.verify_signed_response(self.metadata_path, candidate[1], candidate[2], self.public_key)
 
     def test_allowlist_traversal_symlinks_and_private_paths(self):
         marker = b"PRIVATE TEST MARKER: MUST NOT BE SERVED"

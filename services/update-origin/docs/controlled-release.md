@@ -111,15 +111,14 @@ sudo homecloud-update-origin promote \
   --expected-plan-sha256 "$expected_plan_sha256"
 ```
 
-Usare sempre il digest approvato nel flusso controllato: il comando lo
-confronta sotto lo stesso lock del publisher; se staging è cambiato, stable
-resta intatto. L'opzione è facoltativa solo per compatibilità con le
-automazioni esistenti. Ripetere la verifica HTTPS su stable usando lo stesso
-digest e conservare ricevuta e audit. Non usare `publish --channel stable`
-come scorciatoia operativa.
+Il CLI richiede il digest approvato e lo confronta sotto lo stesso lock del
+publisher. Se staging è cambiato, stable resta intatto. Ripetere la verifica
+HTTPS su stable usando lo stesso digest e conservare ricevuta e audit. Per le
+release ordinarie usare la promozione da staging.
 
 Il publisher installa prima il bundle content-addressed e la coppia storica,
-sincronizza file e directory, poi aggiorna i riferimenti del canale.
+sincronizza file e directory e prepara entrambi i nuovi file prima di
+sostituire i riferimenti del canale.
 Per la promozione, l'audit locale è sincronizzato prima dello switch. Ogni
 rename è atomico; con **due URL separati** non c'è atomicità della coppia
 vista dal client. Un 404 o una firma incoerente non è una release valida.
